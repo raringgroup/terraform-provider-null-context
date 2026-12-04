@@ -1,4 +1,4 @@
-.PHONY: build test vectors provider-parity mutation verify fmt vet tidy docs release-check fuzz fuzz-provider
+.PHONY: build test vectors provider-parity provider-roundtrip mutation verify fmt vet tidy docs release-check fuzz fuzz-provider
 
 # Path to the reference module (a checkout of null-context). Override with REF_MODULE=...
 REF_MODULE ?= ../null-context
@@ -27,6 +27,11 @@ test:
 # Run every vector through the built provider under real Terraform (data source + function).
 provider-parity: build
 	python3 tools/vectors/check_provider.py --vectors testdata/vectors.json --provider-dir ./bin --terraform $(TERRAFORM)
+
+# Feed the provider's `self` to the REAL module as `context` for every vector: proves the TYPES are accepted
+# (a null typed as a string instead of its real type turns id_length_limit 0 into "0" and blanks `id`).
+provider-roundtrip: build
+	python3 tools/vectors/check_roundtrip.py --vectors testdata/vectors.json --provider-dir ./bin --module $(REF_MODULE) --terraform $(TERRAFORM)
 
 # Prove the tests catch regressions: every mutation of the core must make tests fail.
 mutation:

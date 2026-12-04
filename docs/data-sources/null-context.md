@@ -26,7 +26,7 @@ Computes `id` and `tags` for one resource from the provider defaults and/or a pa
 - `domain_name` (String) Domain used by `dns_name`.
 - `enabled` (Boolean) False blanks `id`, `tags` and the normalized strings.
 - `environment` (String) ID element; returned normalized.
-- `id_length_limit` (Number) Returned with the default applied.
+- `id_length_limit` (Number) Limit for `id` (0 = unlimited), returned with the default applied. In `self` and `legacy` an unset limit stays a null number, like the module.
 - `label_key_case` (String) `lower`, `title` or `upper`.
 - `label_order` (List of String) Returned with the default applied.
 - `label_value_case` (String) `lower`, `title`, `upper` or `none`.
@@ -46,9 +46,9 @@ Computes `id` and `tags` for one resource from the provider defaults and/or a pa
 - `dns_name` (String) DNS name built from `dns_name_format`.
 - `id` (String) Disambiguated ID, limited to `id_length_limit`.
 - `id_full` (String) ID without the length limit.
-- `legacy` (Dynamic) Cloud Posse compatible context.
-- `normalized_context` (Dynamic) Normalized context to pass to child contexts (drops `project` and `region`, like the module).
-- `self` (Dynamic) Merged raw inputs; the recommended value to pass as a child's `context`.
+- `legacy` (Dynamic) Cloud Posse compatible context (no `project`, `region`, `domain_name` or `dns_name_format`; `label_order` is a set). Same attribute names and types as the module's `legacy` output.
+- `normalized_context` (Dynamic) Normalized context to pass to child contexts (drops `project` and `region`, like the module). Same attribute names and types as the module's `normalized_context` output; `id_length_limit` carries the applied default `0`.
+- `self` (Dynamic) Merged raw inputs; the recommended value to pass as a child's `context`. Same attribute names and types as the module's `self` output: every field keeps its real type even when it is null (an unset `id_length_limit` is a null number, an unset `delimiter` a null string), so a module that reads `var.context` computes the same result as with the module's own `self`.
 - `tags_as_list_of_maps` (List of Map of String) One map per tag with `key`, `value` and `additional_tag_map`.
 
 <a id="nestedatt--descriptor_formats"></a>

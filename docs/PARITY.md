@@ -72,6 +72,51 @@ exactly, so migrating does not change IDs; but any module that chains via `norma
 Find them with `grep -rn normalized_context` over your modules before migrating, and decide per module whether to switch to `self`
 (changes the ID: needs a plan review) or keep the current behaviour.
 
+## Types of `self`, `normalized_context` and `legacy` (found in v0.1.1, fixed in v0.1.2)
+
+Matching the module's **values** is not enough: a module that receives one of these objects as `var.context` also depends on the
+**types** of its fields, because Terraform unifies the types of *both* branches of a conditional, even the branch that is not selected.
+
+The module reads its parent like this (simplified):
+
+```hcl
+input_limit     = var.id_length_limit == null ? var.context.id_length_limit : var.id_length_limit
+id_length_limit = local.input_limit == null ? 0 : local.input_limit      # defaults.id_length_limit = 0
+```
+
+v0.1.1 typed every null field of these objects as a null **string**. For `id_length_limit` (a number) the second line then unified
+the number `0` with a null string, and the result was the string `"0"`. The module treated `"0"` as a real limit, so `id` was `""`
+while `id_full` was still correct. `module.child.self` (the module's own output) never had the problem, because there the null is a null number.
+
+The fix builds the three objects from a type table (`contextFieldTypes` in `internal/provider/convert.go`), with a **typed null**
+for every unset field:
+
+| Field(s) | Type |
+|---|---|
+| `id_length_limit` | `number` |
+| `enabled` | `bool` |
+| `attributes`, `label_order` | `list(string)` (`legacy.label_order` is `set(string)`, as in the module) |
+| `labels_as_tags` | `set(string)` |
+| `tags`, `additional_tag_map` | `map(string)` |
+| `descriptor_formats` | `map(object({format = string, labels = list(string)}))` |
+| everything else (`namespace`, `delimiter`, `domain_name`, ...) | `string` |
+
+The attribute **names** are identical to the module's: 21 in `self`, 19 in `normalized_context` (no `project`, `region`), 17 in `legacy`
+(also no `domain_name`, `dns_name_format`). The types were read from `raringgroup/context/null` 1.0.0 with `terraform output -json` and are
+asserted in `internal/provider/convert_test.go`.
+
+**Default for `id_length_limit`:** `self` and `legacy` keep an unset limit as a **null number** (the module's "not set"); `normalized_context`
+carries the applied default `0`, like the module. `self` is not defaulted to `0`: in the module's own `self` a null means "not set", and the provider keeps that.
+
+**Deliberate differences in collection kind** (harmless to consumers; `merge`, `lookup`, `concat` and `for` accept both):
+`tags`, `additional_tag_map` and `descriptor_formats` are `map(...)` here but `object({...})` in the module, because the module's object
+types depend on their contents (`object({})`, `object({Name = string})`, ...); `normalized_context.label_order` is a list here and a tuple in the module.
+
+Checks: `internal/provider/convert_test.go` (types per field, null and set, all three outputs), the consumer fixtures in
+`internal/provider/provider_test.go` (offline `testdata/consumer`, and the real registry module when GitHub is reachable), and
+`make provider-roundtrip` (every golden vector: provider `self` -> real module as `context` -> all 20 outputs equal the vector).
+v0.1.1 fails the round trip with 756 mismatches over 361 vectors; v0.1.2 has 0.
+
 ## Not covered (known gaps)
 
 - Unicode table drift: the port uses the Unicode tables of the Go toolchain it is built with; Terraform uses its own. Differences are possible only for code points added in the newest Unicode versions.

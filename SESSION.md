@@ -2,6 +2,18 @@
 
 Newest entry first. Update at the end of every working session. Keep this file free of client names, local paths and IDs (the repo will be public).
 
+## 2026-12-05 - session 7: typed `self` / `normalized_context` / `legacy` (v0.1.2)
+
+**Bug (reported against v0.1.1):** `data.null-context.X.self` as `context` of `raringgroup/context/null` 1.0.0 gave `id = ""` and `id_length_limit = "0"` (string). Cause: unset fields of the three dynamic objects were null *strings*; Terraform unifies both branches of `x == null ? 0 : x`, so `0` became `"0"` (details in `docs/PARITY.md`).
+
+- Reproduced with the published v0.1.1 and the module from the registry, then fixed in `internal/provider/convert.go` (`contextFieldTypes`, `contextObject`, `outputAttrs`), used by the data source and the function.
+- Compared the types field by field with the module's `self`, `normalized_context` and `legacy` (`terraform output -json`): same attribute names (21 / 19 / 17); only the intended differences in collection kind remain (maps instead of content-dependent objects). Default decision: a null number in `self`/`legacy`, `0` in `normalized_context` (as in the module).
+- Tests: `convert_test.go` (unit), consumer tests in `provider_test.go` (offline `testdata/consumer` fixture, which fails on v0.1.1 with `"0"`, and the real registry module incl. limit 54 -> `acme-dev-rcon-cross-a-deliberately-long-attribut-48fc0`), new `tools/vectors/check_roundtrip.py` + `make provider-roundtrip`.
+- Results: `go test ./...` green; provider parity 361 vectors x 2 entry points x 23 outputs, 0 mismatches; round trip 361 vectors x 20 outputs, 0 mismatches (v0.1.1: 756); mutation 48/48 killed (42 core + 6 new provider-layer).
+- The module's default `label_order` has no `project`; an id with `platform` needs `label_order = [namespace, project, environment, stage, name, attributes]` (covered by a test). Matches the module, so unchanged.
+- Test fixtures use the neutral namespace `acme`.
+- Open: release v0.1.2 (maintainer signs: `docs/RELEASE.md`).
+
 ## 2026-11-24 - session 5: branding and licensing aligned to the null-context module
 
 **Scope (maintainer):** fix branding in the provider only; `null-context` is the reference (the other modules are not up to date).
