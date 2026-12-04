@@ -19,6 +19,7 @@ package provider
 import (
 	"context"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/function"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -82,8 +83,17 @@ func (f *labelFunction) Run(ctx context.Context, req function.RunRequest, resp *
 		resp.Error = function.NewFuncError(err.Error())
 		return
 	}
-	obj, err := toAttr(ctx, res.Outputs())
+	outs, err := outputAttrs(ctx, res.Outputs())
 	if err != nil {
+		resp.Error = function.NewFuncError(err.Error())
+		return
+	}
+	ts := make(map[string]attr.Type, len(outs))
+	for k, v := range outs {
+		ts[k] = v.Type(ctx)
+	}
+	obj, d := types.ObjectValue(ts, outs)
+	if err := diagErr(d); err != nil {
 		resp.Error = function.NewFuncError(err.Error())
 		return
 	}

@@ -15,7 +15,11 @@
 #  limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Mutation check for the label core: each mutation must make `go test ./internal/label/` fail.
+"""Mutation check: each mutation must make the tests fail.
+
+Core mutations (internal/label) must be killed by `go test ./internal/label/` (the golden vectors).
+Provider-layer mutations (the typing of `self`, `normalized_context` and `legacy`) must be killed by
+the unit tests `go test ./internal/provider/ -run TestContextOutputs`.
 
 A SURVIVED mutation means the golden vectors do not cover that behaviour: add vectors
 in tools/vectors/cases.py, regenerate (`make vectors`), and re-run.
@@ -69,31 +73,49 @@ MUTATIONS = [
     ("format_unsupported_verb", T, "if verb != 's' && verb != 'v' && verb != 'q' {", "if false {"),
 ]
 
+C = "internal/provider/convert.go"
+PROVIDER_MUTATIONS = [
+    # The reported bug: id_length_limit typed as a string, so a null becomes a null string.
+    ("typed_id_length_limit", C, '"id_length_limit":    types.NumberType,', '"id_length_limit":    types.StringType,'),
+    ("typed_enabled", C, '"enabled":            types.BoolType,', '"enabled":            types.StringType,'),
+    ("typed_attributes_as_set", C, '"attributes":         types.ListType{ElemType: types.StringType},', '"attributes":         types.SetType{ElemType: types.StringType},'),
+    ("typed_labels_as_tags_as_list", C, '"labels_as_tags":     types.SetType{ElemType: types.StringType},', '"labels_as_tags":     types.ListType{ElemType: types.StringType},'),
+    ("typed_legacy_label_order_set", C, 'if output == "legacy" && field == "label_order" {', "if false {"),
+    ("untyped_null", C, "\t\treturn typedNull(ctx, t)\n\t}", "\t\treturn types.StringNull(), nil\n\t}"),
+]
+TEST_CORE = ["go", "test", "./internal/label/"]
+TEST_PROVIDER = ["go", "test", "./internal/provider/", "-run", "TestContextOutputs"]
+
+
 def main():
     work = tempfile.mkdtemp(prefix="ctxmut-")
     shutil.copytree(ROOT, work, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", "bin", ".terraform"))
-    base = subprocess.run(["go", "test", "./internal/label/"], cwd=work, capture_output=True, text=True)
-    if base.returncode != 0:
-        print(base.stdout[-3000:] + base.stderr[-1000:])
-        sys.exit("baseline tests fail: mutation results would be meaningless (every mutation would look killed)")
-    survivors = []
-    for name, rel, old, new in MUTATIONS:
-        path = os.path.join(work, rel)
-        orig = open(os.path.join(ROOT, rel)).read()
-        if old not in orig:
-            print(f"STALE     {name}: pattern not found in {rel} (update tools/mutation/mutate.py)")
-            survivors.append(name)
-            continue
-        open(path, "w").write(orig.replace(old, new, 1))
-        r = subprocess.run(["go", "test", "./internal/label/"], cwd=work, capture_output=True, text=True)
-        open(path, "w").write(orig)
-        if r.returncode == 0:
-            print(f"SURVIVED  {name}")
-            survivors.append(name)
-        else:
-            print(f"killed    {name}")
+    groups = [(TEST_CORE, MUTATIONS), (TEST_PROVIDER, PROVIDER_MUTATIONS)]
+    for cmd, _ in groups:
+        base = subprocess.run(cmd, cwd=work, capture_output=True, text=True)
+        if base.returncode != 0:
+            print(base.stdout[-3000:] + base.stderr[-1000:])
+            sys.exit("baseline tests fail (%s): mutation results would be meaningless (every mutation would look killed)" % " ".join(cmd))
+    survivors, total = [], 0
+    for cmd, muts in groups:
+        for name, rel, old, new in muts:
+            total += 1
+            path = os.path.join(work, rel)
+            orig = open(os.path.join(ROOT, rel)).read()
+            if old not in orig:
+                print(f"STALE     {name}: pattern not found in {rel} (update tools/mutation/mutate.py)")
+                survivors.append(name)
+                continue
+            open(path, "w").write(orig.replace(old, new, 1))
+            r = subprocess.run(cmd, cwd=work, capture_output=True, text=True)
+            open(path, "w").write(orig)
+            if r.returncode == 0:
+                print(f"SURVIVED  {name}")
+                survivors.append(name)
+            else:
+                print(f"killed    {name}")
     shutil.rmtree(work, ignore_errors=True)
-    print(f"\n{len(MUTATIONS) - len(survivors)}/{len(MUTATIONS)} mutations killed")
+    print(f"\n{total - len(survivors)}/{total} mutations killed")
     sys.exit(1 if survivors else 0)
 
 if __name__ == "__main__":
