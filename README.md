@@ -85,6 +85,7 @@ The module pattern in one picture: a module takes `variable "context" { type = a
 - Pass `self` (not `normalized_context`) to children: `normalized_context` drops `project`/`region` and carries the parent's generated `Name` tag downward (identical to the module; see [docs/PARITY.md](docs/PARITY.md)).
 - `legacy` is for Cloud Posse modules; it cannot be fed back into this provider.
 - `labels_as_tags` is first-set-wins along a chain.
+- `self`, `normalized_context` and `legacy` have the same attribute names and types as the module's outputs, so they work as `context` for the existing modules (fixed in v0.1.2; see [docs/PARITY.md](docs/PARITY.md)).
 
 ### Output mapping (module -> provider)
 
@@ -106,7 +107,8 @@ make tidy              # resolve modules, writes go.sum
 make vectors           # regenerate golden vectors by running the REFERENCE MODULE through Terraform
 make test              # Go tests: core parity vs vectors + provider tests driving a real terraform CLI
 make provider-parity   # every vector through the built provider (data source + function)
-make mutation          # 42 mutations of the core; every one must make tests fail
+make provider-roundtrip # provider `self` -> the real module as `context`, every vector (needs REF_MODULE)
+make mutation          # 48 mutations (core + provider typing); every one must make tests fail
 make fuzz              # differential fuzzing vs the reference module (random inputs incl. Unicode)
 make fuzz-provider     # replay the fuzz files through the built provider
 make verify            # vet + test + provider-parity
@@ -127,7 +129,7 @@ provider_installation {
 ```
 internal/label/       Pure-Go port of the module (no Terraform deps). The part that must stay byte-for-byte compatible.
 internal/provider/    terraform-plugin-framework wrapper: provider config, data source, function, value converters.
-tools/vectors/        cases.py (inputs), gen.py (runs the reference module -> testdata/vectors.json), check_provider.py.
+tools/vectors/        cases.py (inputs), gen.py (runs the reference module -> testdata/vectors.json), check_provider.py, check_roundtrip.py.
 tools/mutation/       mutate.py - proves the vectors actually guard each behaviour.
 testdata/             vectors.json (generated; 361 vectors + 12 error cases).
 docs/                 PARITY.md (behaviours + quirks), DESIGN.md (decisions, migration sketch, open questions).

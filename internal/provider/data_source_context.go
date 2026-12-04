@@ -84,7 +84,7 @@ func (d *contextDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			"additional_tag_map":  optMap("Merged with the parent's; returned merged."),
 			"label_order":         optList("Returned with the default applied."),
 			"regex_replace_chars": optStr("Returned with the default applied."),
-			"id_length_limit":     dschema.Int64Attribute{Optional: true, Computed: true, MarkdownDescription: "Returned with the default applied."},
+			"id_length_limit":     dschema.Int64Attribute{Optional: true, Computed: true, MarkdownDescription: "Limit for `id` (0 = unlimited), returned with the default applied. In `self` and `legacy` an unset limit stays a null number, like the module."},
 			"domain_name":         optStr("Domain used by `dns_name`."),
 			"dns_name_format":     optStr("Format of `dns_name`."),
 			// input-only
@@ -101,9 +101,9 @@ func (d *contextDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			"dns_name":             outStr("DNS name built from `dns_name_format`."),
 			"tags_as_list_of_maps": dschema.ListAttribute{Computed: true, ElementType: types.MapType{ElemType: types.StringType}, MarkdownDescription: "One map per tag with `key`, `value` and `additional_tag_map`."},
 			"descriptors":          dschema.MapAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: "Rendered `descriptor_formats`."},
-			"normalized_context":   outDyn("Normalized context to pass to child contexts (drops `project` and `region`, like the module)."),
-			"legacy":               outDyn("Cloud Posse compatible context."),
-			"self":                 outDyn("Merged raw inputs; the recommended value to pass as a child's `context`."),
+			"normalized_context":   outDyn("Normalized context to pass to child contexts (drops `project` and `region`, like the module). Same attribute names and types as the module's `normalized_context` output; `id_length_limit` carries the applied default `0`."),
+			"legacy":               outDyn("Cloud Posse compatible context (no `project`, `region`, `domain_name` or `dns_name_format`; `label_order` is a set). Same attribute names and types as the module's `legacy` output."),
+			"self":                 outDyn("Merged raw inputs; the recommended value to pass as a child's `context`. Same attribute names and types as the module's `self` output: every field keeps its real type even when it is null (an unset `id_length_limit` is a null number, an unset `delimiter` a null string), so a module that reads `var.context` computes the same result as with the module's own `self`."),
 		},
 	}
 }
@@ -147,12 +147,12 @@ func (d *contextDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		resp.Diagnostics.AddError("Cannot compute context", err.Error())
 		return
 	}
-	for name, v := range res.Outputs() {
-		av, err := toAttr(ctx, v)
-		if err != nil {
-			resp.Diagnostics.AddError("Cannot convert output "+name, err.Error())
-			return
-		}
+	outs, err := outputAttrs(ctx, res.Outputs())
+	if err != nil {
+		resp.Diagnostics.AddError("Cannot convert outputs", err.Error())
+		return
+	}
+	for name, av := range outs {
 		if dynamicOutputs[name] {
 			av = types.DynamicValue(av)
 		}
